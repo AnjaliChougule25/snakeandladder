@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Snake & Ladder Celebration</title>
+    <style>
+        :root {
+            --bg-color: #020617;
+            --accent-cyan: #22d3ee;
+            --cell-size: 55px;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; }
+
+        body {
+            background-color: var(--bg-color);
+            background-image: radial-gradient(circle at 50% 50%, #1e1b4b 0%, #020617 100%);
+            color: #ffffff;
+            display: flex; align-items: center; justify-content: center;
+            min-height: 100vh; padding: 10px; overflow: hidden;
+        }
+
+        .game-container { display: flex; gap: 30px; align-items: center; justify-content: center; flex-wrap: wrap; position: relative; }
+
+        #board-wrapper {
+            position: relative; padding: 15px; background: #1e293b;
+            border-radius: 15px; border: 2px solid #334155;
+        }
+
+        #board { 
+            display: grid; grid-template-columns: repeat(10, var(--cell-size)); 
+            grid-template-rows: repeat(10, var(--cell-size)); background: #0f172a; 
+        }
+        
+        .cell { 
+            width: var(--cell-size); height: var(--cell-size); border: 0.5px solid rgba(255,255,255,0.05); 
+            display: flex; align-items: center; justify-content: center; font-size: 0.8rem; color: #64748b;
+        }
+
+        #player {
+            width: 28px; height: 28px; background: #fff; border: 3px solid var(--accent-cyan);
+            border-radius: 50%; position: absolute; z-index: 50;
+            transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            box-shadow: 0 0 15px var(--accent-cyan);
+        }
+
+        #image-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 20; }
+        .game-img { position: absolute; transform-origin: center; opacity: 0.9; }
+
+        /* Controls Panel */
+        .controls {
+            background: rgba(15, 23, 42, 0.95); backdrop-filter: blur(10px);
+            padding: 2rem; border-radius: 1.5rem; width: 280px; text-align: center;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+
+        button {
+            background: linear-gradient(135deg, var(--accent-cyan), #6366f1);
+            color: #020617; border: none; padding: 15px; border-radius: 12px;
+            font-size: 1.1rem; cursor: pointer; width: 100%; font-weight: 900;
+            transition: transform 0.2s;
+        }
+
+        button:active { transform: scale(0.95); }
+
+        #status-msg { height: 24px; display: block; margin-top: 15px; font-weight: bold; color: var(--accent-cyan); }
+
+        /* Victory Overlay - MATCHING YOUR IMAGE */
+        #victory-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(15, 23, 42, 0.98);
+            display: none; flex-direction: column; align-items: center; justify-content: center;
+            z-index: 1000; text-align: center;
+        }
+
+        #victory-text {
+            font-size: 5rem; font-weight: 900; color: #fff;
+            text-shadow: 0 0 30px rgba(255, 255, 255, 0.5), 0 0 60px #fbbf24;
+            margin-bottom: 10px; letter-spacing: 5px;
+        }
+
+        #victory-subtext { font-size: 1.5rem; color: #94a3b8; margin-bottom: 40px; }
+
+        .play-again-btn {
+            background: #fff; color: #0f172a; padding: 18px 50px;
+            border-radius: 50px; font-size: 1.2rem; font-weight: bold;
+            text-transform: uppercase; cursor: pointer; border: none;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.3); width: auto;
+        }
+
+        @media (max-width: 700px) { :root { --cell-size: 38px; } #player { width: 20px; height: 20px; } #victory-text { font-size: 3rem; } }
+    </style>
+</head>
+<body>
+
+    <div class="game-container">
+        <div id="board-wrapper">
+            <div id="board"></div>
+            <div id="image-layer"></div>
+            <div id="player"></div>
+        </div>
+
+        <div class="controls">
+            <h1 style="color: var(--accent-cyan); margin-bottom: 20px;">SNAKE & LADDER</h1>
+            <div id="dice-result" style="font-size: 4.5rem; margin-bottom: 20px;">🎲</div>
+            <button onclick="rollDice()">ROLL DICE</button>
+            <div id="status-msg">Ready to start!</div>
+        </div>
+    </div>
+
+    <div id="victory-overlay">
+        <div id="victory-text">VICTORY!</div>
+        <div id="victory-subtext">You conquered the board!</div>
+        <button class="play-again-btn" onclick="resetGame()">Play Again</button>
+    </div>
+
+    <script>
+        const board = document.getElementById('board');
+        const imageLayer = document.getElementById('image-layer');
+        const playerToken = document.getElementById('player');
+        const diceResult = document.getElementById('dice-result');
+        const statusMsg = document.getElementById('status-msg');
+        const victoryOverlay = document.getElementById('victory-overlay');
+
+        let playerPos = 1;
+        let isMoving = false;
+
+        const snakes = { 27: 5, 40: 3, 43: 18, 54: 31, 66: 45, 89: 68, 95: 75, 99: 80 };
+        const ladders = { 4: 25, 13: 46, 33: 49, 42: 63, 50: 69, 62: 81, 74: 92 };
+
+        const SNAKE_IMG = "https://img.icons8.com/color/96/snake.png";
+        const LADDER_IMG = "https://img.icons8.com/color/96/ladder.png";
+
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function playSound(freq, type = 'sine') {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.type = type; osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.4);
+            osc.start(); osc.stop(audioCtx.currentTime + 0.4);
+        }
+
+        function createBoard() {
+            board.innerHTML = '';
+            for (let row = 9; row >= 0; row--) {
+                for (let col = 0; col < 10; col++) {
+                    let num = (row % 2 === 0) ? (row * 10) + (col + 1) : (row * 10) + (10 - col);
+                    const cell = document.createElement('div');
+                    cell.className = 'cell';
+                    cell.id = `cell-${num}`;
+                    cell.textContent = num;
+                    board.appendChild(cell);
+                }
+            }
+            setTimeout(() => { placeImages(); updatePlayerVisuals(); }, 300);
+        }
+
+        function getCellCoords(num) {
+            const cell = document.getElementById(`cell-${num}`);
+            const bRect = board.getBoundingClientRect();
+            const cRect = cell.getBoundingClientRect();
+            return { x: cRect.left - bRect.left + (cRect.width / 2), y: cRect.top - bRect.top + (cRect.height / 2) };
+        }
+
+        function placeImages() {
+            imageLayer.innerHTML = '';
+            Object.entries(snakes).forEach(([s, e]) => addGameElement(s, e, SNAKE_IMG, 'snake'));
+            Object.entries(ladders).forEach(([s, e]) => addGameElement(s, e, LADDER_IMG, 'ladder'));
+        }
+
+        function addGameElement(start, end, src, type) {
+            const pStart = getCellCoords(start);
+            const pEnd = getCellCoords(end);
+            const dx = pEnd.x - pStart.x;
+            const dy = pEnd.y - pStart.y;
+            const distance = Math.sqrt(dx * dx + dy * dy);
+            
+            // FIXED DIRECTION: Mouth stays upper direction
+            let angle = (type === 'snake') 
+                ? Math.atan2(pEnd.y - pStart.y, pEnd.x - pStart.x) * (180 / Math.PI) - 90
+                : Math.atan2(pStart.y - pEnd.y, pStart.x - pEnd.x) * (180 / Math.PI) - 90;
+
+            const img = document.createElement('img');
+            img.src = src;
+            img.className = 'game-img';
+            img.style.height = `${distance}px`;
+            img.style.width = type === 'snake' ? '35px' : '40px';
+            img.style.left = `${(pStart.x + pEnd.x) / 2 - (type === 'snake' ? 17.5 : 20)}px`;
+            img.style.top = `${(pStart.y + pEnd.y) / 2 - (distance / 2)}px`;
+            img.style.transform = `rotate(${angle}deg)`;
+            imageLayer.appendChild(img);
+        }
+
+        async function rollDice() {
+            if (isMoving) return;
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            isMoving = true;
+            statusMsg.textContent = "Rolling...";
+            playSound(220, 'square');
+            let roll = Math.floor(Math.random() * 6) + 1;
+            diceResult.textContent = roll;
+            await movePlayer(roll);
+            isMoving = false;
+        }
+
+        async function movePlayer(steps) {
+            if (playerPos + steps >= 100) {
+                playerPos = 100; updatePlayerVisuals();
+                statusMsg.textContent = "VICTORY!";
+                setTimeout(() => { victoryOverlay.style.display = 'flex'; }, 600);
+                return;
+            }
+            for (let i = 0; i < steps; i++) {
+                playerPos++; updatePlayerVisuals();
+                await new Promise(r => setTimeout(r, 200));
+            }
+
+            if (snakes[playerPos]) { 
+                statusMsg.textContent = "Oops! Snake! 🐍";
+                playSound(110, 'sawtooth');
+                await new Promise(r => setTimeout(r, 400));
+                playerPos = snakes[playerPos]; 
+            }
+            else if (ladders[playerPos]) { 
+                statusMsg.textContent = "Yay! Ladder! 🪜";
+                playSound(440, 'sine');
+                await new Promise(r => setTimeout(r, 400));
+                playerPos = ladders[playerPos]; 
+            } else {
+                statusMsg.textContent = "Square: " + playerPos;
+            }
+            updatePlayerVisuals();
+        }
+
+        function updatePlayerVisuals() {
+            const coords = getCellCoords(playerPos);
+            const offset = window.innerWidth < 700 ? 10 : 14;
+            playerToken.style.left = `${coords.x - offset}px`;
+            playerToken.style.top = `${coords.y - offset}px`;
+        }
+
+        function resetGame() {
+            playerPos = 1;
+            victoryOverlay.style.display = 'none';
+            statusMsg.textContent = "Ready to start!";
+            diceResult.textContent = "🎲";
+            updatePlayerVisuals();
+        }
+
+        window.onload = createBoard;
+        window.onresize = () => { placeImages(); updatePlayerVisuals(); };
+    </script>
+</body>
+</html>
